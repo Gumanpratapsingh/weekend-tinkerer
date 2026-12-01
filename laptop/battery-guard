@@ -1,0 +1,16 @@
+#!/bin/sh
+# Power cut + low battery: shut down cleanly, and set a wake-up alarm so the
+# laptop checks again in an hour (backup for BIOS "AC Power Recovery").
+# Installed at /usr/local/bin/battery-guard, run every minute by battery-guard.timer.
+# The alarm is set at any charge: on 28 Nov 2026 it was skipped below 4% and
+# AC Power Recovery didn't start the laptop either, so it stayed off 2.5 days.
+# If it wakes still on battery, this guard powers it off again and re-arms.
+for b in /sys/class/power_supply/BAT*; do
+  [ -r "$b/capacity" ] || continue
+  cap=$(cat "$b/capacity")
+  if [ "$(cat "$b/status")" = "Discharging" ] && [ "$cap" -le 10 ]; then
+    if rtcwake -m no -s 3600 >/dev/null 2>&1; then alarm="wake alarm set for 1h"; else alarm="wake alarm FAILED"; fi
+    logger -t battery-guard "on battery at ${cap}%, powering off (${alarm})"
+    systemctl poweroff
+  fi
+done
