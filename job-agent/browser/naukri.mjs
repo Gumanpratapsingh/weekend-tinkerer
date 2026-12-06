@@ -25,7 +25,10 @@ async function home() {
   let page = c.pages().find((p) => !p.isClosed() && !crashed.has(p));
   for (const p of c.pages()) if (crashed.has(p)) await p.close().catch(() => {});
   page = watch(page || await c.newPage());
-  if (!page.url().includes('naukri.com')) { await page.goto('https://www.naukri.com/mnjuser/homepage', { waitUntil: 'domcontentloaded', timeout: 60000 }); await page.waitForTimeout(3000); }
+  if (!page.url().includes('naukri.com')) {
+    await page.goto('https://www.naukri.com/mnjuser/homepage', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch((e) => { crashed.add(page); throw e; });   // next call starts on a fresh page
+    await page.waitForTimeout(3000);
+  }
   return page;
 }
 const loggedOut = (page) => /nlogin|login/i.test(page.url());
@@ -45,14 +48,20 @@ export default {
     const tries = new Map();                                       // retries per search page after a crash
     for (const { location: loc, queries } of plan) for (const q of queries) for (let pg = 1; pg <= pages; pg++) {
       // Open the normal search page and read the results the page itself fetches (no API calls of our own).
-      const page = await home();
       const slug = `${q.trim().toLowerCase().replace(/\s+/g, '-')}-jobs${loc ? `-in-${loc.toLowerCase()}` : ''}${pg > 1 ? `-${pg}` : ''}`;   // no location = all India
-      const respP = page.waitForResponse((res) => res.url().includes('/jobapi/v3/search') && res.request().method() === 'GET', { timeout: 45000 }).catch(() => null);
-      try { await page.goto(`https://www.naukri.com/${slug}?experience=${experience}&jobAge=${jobAge}`, { waitUntil: 'domcontentloaded', timeout: 60000 }); }
-      catch (e) {
-        if (!/crash|closed|detached/i.test(e.message)) throw e;
+      let page, respP;
+      try {
+        page = await home();
+        respP = page.waitForResponse((res) => res.url().includes('/jobapi/v3/search') && res.request().method() === 'GET', { timeout: 45000 }).catch(() => null);
+        await page.goto(`https://www.naukri.com/${slug}?experience=${experience}&jobAge=${jobAge}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      } catch (e) {
+        // A network change leaves the page stuck mid-navigation (chrome-error), and every later goto on it fails as "interrupted
+        // by another navigation": one blip on 2026-12-05 wiped 8 searches in 3 s while the network was already back.
+        const blip = /interrupted by another navigation|ERR_NETWORK_CHANGED/i.test(e.message);
+        if (!blip && !/crash|closed|detached/i.test(e.message)) throw e;
         console.error('naukri search page died, retrying on a fresh page:', e.message.split('\n')[0]);
-        crashed.add(page); await page.close().catch(() => {});
+        if (page) { crashed.add(page); await page.close().catch(() => {}); }
+        if (blip) await new Promise((r) => setTimeout(r, 3000));
         if ((tries.get(slug) || 0) < 2) { tries.set(slug, (tries.get(slug) || 0) + 1); pg--; }   // same query again, on a new page (home() opens one)
         continue;
       }
