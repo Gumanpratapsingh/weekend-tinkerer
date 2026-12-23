@@ -16,6 +16,7 @@ import { install as installAssistant } from './assistant.mjs';
 import { install as installLove } from './lovenotes.mjs';
 import { install as installCalls } from './calls.mjs';
 import { install as installMonitor } from './monitor.mjs';
+import { route as pageRoute } from './pages.mjs';
 
 const PORT = Number(process.env.CB_PORT) || 8085, INTERNAL = Number(process.env.CB_INTERNAL) || 8086;
 const SESSION_DAYS = 90;
@@ -813,6 +814,7 @@ async function api(req, res, path, query) {
   }
 
   if (await monitor.route(req, res, path, query, me)) return;
+  if (!PROD && pageRoute(req, res, path, me, err)) return;
   if (!PROD && await together.route(req, res, path, query, me)) return;
   if (!PROD && await wedding.route(req, res, path, query, me)) return;
   if (await calls.route(req, res, path, query, me)) return;
@@ -859,7 +861,7 @@ createServer(async (req, res) => {
       if (!text) return send(res, 400, { error: 'text required' });
       const replyTo = /^http:\/\/127\.0\.0\.1:\d+\//.test(b.replyTo || '') ? b.replyTo : null;
       const actions = Array.isArray(b.actions) ? b.actions.slice(0, 6).map((a) => ({ id: String(a.id).slice(0, 40), label: String(a.label).slice(0, 30), value: String(a.value ?? a.label).slice(0, 300), style: a.style === 'go' ? 'go' : '', ...(a.keep === true ? { keep: true } : {}) })) : [];
-      const link = b.link && /^\/signin\/[a-f0-9]{32}$/.test(b.link.path || '') ? { label: String(b.link.label || 'Open').slice(0, 40), path: b.link.path } : null;
+      const link = b.link && /^\/(signin\/[a-f0-9]{32}|page\/[a-z0-9-]{1,40})$/.test(b.link.path || '') ? { label: String(b.link.label || 'Open').slice(0, 40), path: b.link.path } : null;
       const links = Array.isArray(b.links) ? b.links.filter((l) => /^https:\/\/[^\s"'<>]+$/.test(String(l?.url || ''))).slice(0, 6)
         .map((l) => ({ label: String(l.label || 'Open ↗').slice(0, 40), url: String(l.url).slice(0, 1000) })) : [];
       const extra = { title: String(b.title || '').slice(0, 40) || null, actions, ref: b.ref ?? null, replyTo, link, ...(links.length ? { links } : {}) };

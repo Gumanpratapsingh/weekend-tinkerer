@@ -290,6 +290,7 @@ function route() {
   if ((m = /^\/activity(?:\/(\d+))?$/.exec(p))) return { name: 'activity', id: m[1] ? Number(m[1]) : null };
   if ((m = /^\/together(\/calendar)?$/.exec(p))) return { name: 'together', tab: m[1] ? 'cal' : 'lists' };
   if ((m = /^\/together\/list\/(\d+)$/.exec(p))) return { name: 'tlist', id: Number(m[1]) };
+  if ((m = /^\/page\/([a-z0-9-]{1,40})$/.exec(p))) return { name: 'page', page: m[1] };
   return { name: { '/login': 'login', '/new': 'new', '/group': 'group', '/me': 'me', '/monitor': 'monitor', '/rules': 'rules', '/search': 'search', '/archived': 'archived' }[p] || 'list' };
 }
 // What a person's job agent will do, the same on the invite and first-password pages.
@@ -322,6 +323,9 @@ async function render() {
 
 // ---------- screens ----------
 const screens = {
+  // A private page made for this person (server/pages.mjs). It opens full screen and has its own link back.
+  page(r) { location.replace(`/api/pages/${r.page}`); },
+
   login() {
     const u = h('input', { autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', required: true });
     const p = h('input', { type: 'password', autocomplete: 'current-password', required: true });
@@ -987,8 +991,9 @@ function voiceBubble(m) {
   return h('div', { class: 'voice' }, btn, wave, len);
 }
 
-// http(s) links in message text become tappable (opened in a new tab); everything else stays plain text.
-const linkify = (s) => String(s || '').split(/(https?:\/\/[^\s<>"']+)/g).map((p, i) => (i % 2 ? h('a', { href: p, target: '_blank', rel: 'noopener noreferrer' }, p) : p));
+// http(s) links in message text become tappable (opened in a new tab, or inside the app when they point to Cupboard itself);
+// everything else stays plain text.
+const linkify = (s) => String(s || '').split(/(https?:\/\/[^\s<>"']+)/g).map((p, i) => (i % 2 ? (p.startsWith(`${location.origin}/`) ? h('a', { href: p.slice(location.origin.length), 'data-link': true }, p) : h('a', { href: p, target: '_blank', rel: 'noopener noreferrer' }, p)) : p));
 const isNcrChat = (c) => c?.kind === 'bot' && c.title === '📍 Delhi NCR jobs';
 function bubble(m, prev) {
   const c = state.cur, mine = m.from === state.me.id;
