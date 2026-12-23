@@ -10,7 +10,7 @@ export const MEDIA = join(DATA, 'media');
 // The owner's own job agent. The prod environment sets CB_OWNER_AGENT empty: it has no owner agent and never reaches the private one.
 export const OWNER_AGENT = process.env.CB_OWNER_AGENT ?? 'http://127.0.0.1:8083';
 // The bot's display name. Its username stays s20 (other code looks it up by that).
-export const BOT_NAME = process.env.CB_BOT_NAME || 'S20';
+export const BOT_NAME = process.env.CB_BOT_NAME || 'Dell';   // was 'S20' while it ran on the phone (until 12 Oct 2026)
 mkdirSync(MEDIA, { recursive: true, mode: 0o700 });
 
 export const db = new DatabaseSync(join(DATA, 'cupboard.db'));
@@ -72,9 +72,12 @@ export const run = (sql, ...a) => db.prepare(sql).run(...a);
 export const getKv = (k, d = null) => one('SELECT v FROM kv WHERE k = ?', k)?.v ?? d;
 export const setKv = (k, v) => run('INSERT INTO kv(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, String(v));
 
-// The server itself is a user ("S20"), so its messages look like any other chat.
+// The server itself is a user (BOT_NAME), so its messages look like any other chat.
 if (!one("SELECT 1 FROM users WHERE role = 'bot'")) {
   run("INSERT INTO users(username, name, role, created) VALUES('s20', ?, 'bot', ?)", BOT_NAME, Date.now());
 }
+// Keep the stored bot name and the owner's bot chat in step with BOT_NAME (the 'S20' name outlived the move to the Dell).
+run("UPDATE users SET name = ? WHERE role = 'bot' AND name IS NOT ?", BOT_NAME, BOT_NAME);
+run("UPDATE convs SET name = ? WHERE kind = 'bot' AND name = 'S20'", BOT_NAME);
 export const botId = () => one("SELECT id FROM users WHERE role = 'bot'").id;
 export const owner = () => one("SELECT * FROM users WHERE role = 'owner' AND active = 1");

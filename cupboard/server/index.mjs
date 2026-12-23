@@ -1,7 +1,7 @@
 // Cupboard: a small WhatsApp-style chat served from the phone. Two listeners, both on localhost only:
 //   127.0.0.1:8085  the app's API (nginx proxies /cupboard/api/* here, reached via the "cupboard" Worker)
 //   127.0.0.1:8086  internal: other services on the phone (job agent, room watcher, expenses) message the
-//                   owner through the "S20" bot. nginx never proxies this port.
+//                   owner through the bot ("Dell"). nginx never proxies this port.
 // All text is stored and sent as plain text; the web app inserts it as text, never as HTML.
 import { createServer } from 'node:http';
 import { scryptSync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
@@ -192,7 +192,7 @@ function updateMessage(id, patch) {
   return msg;
 }
 
-// Every person has their own private bot conversation (the owner's is "S20"; a friend's is their job agent).
+// Every person has their own private bot conversation (the owner's is BOT_NAME, "Dell"; a friend's is their job agent).
 function botConv(user) {
   const b = botId();
   const row = one(`SELECT c.id FROM convs c JOIN members m ON m.conv_id = c.id WHERE c.kind = 'bot' AND m.user_id = ?

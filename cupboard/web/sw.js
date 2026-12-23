@@ -1,5 +1,5 @@
 // Cupboard service worker: shows push notifications, opens the right chat on tap, and keeps a copy of the
-// app shell so the app still opens (with an error message) when the phone server is unreachable.
+// app shell so the app still opens (with an error message) when the home server is unreachable.
 const SHELL = 'cupboard-shell-v1';
 
 self.addEventListener('install', (e) => {

@@ -2,7 +2,7 @@
   "name": "job-agent",
   "private": true,
   "type": "module",
-  "description": "Always-on job application agent for the S20 phone server",
+  "description": "Always-on job application agent on the Dell laptop server",
   "engines": { "node": ">=22.13" },
   "dependencies": {
     "imapflow": "1.0.164",

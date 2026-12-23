@@ -1,4 +1,4 @@
-// The "S20" bot: answers the owner's commands and relays answers/buttons back to the service that asked.
+// The bot (BOT_NAME, "Dell"): answers the owner's commands and relays answers/buttons back to the service that asked.
 // It only reads the phone's own files and talks to localhost or the owner's private ntfy topics.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

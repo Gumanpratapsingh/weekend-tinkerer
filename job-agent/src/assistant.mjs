@@ -6,17 +6,17 @@ import { llm, config, DATA, HOME, OWNER } from './core.mjs';
 import { one, all, getKv } from './db.mjs';
 
 const HOW = `How the job agent works (for explaining "why" questions):
-- Runs on the owner's S20 phone 24/7. Finds jobs on Naukri, LinkedIn, company career boards (Greenhouse/Lever/Ashby/SmartRecruiters) and free feeds.
+- Runs 24/7 on the owner's Dell laptop server (his S20 phone is the standby). Finds jobs on Naukri, LinkedIn, company career boards (Greenhouse/Lever/Ashby/SmartRecruiters) and free feeds.
 - Each job gets an AI fit score; >= min_score is queued and applied to. Naukri uses his original profile resume; LinkedIn and company sites get a tailored resume (facts only).
 - Pacing to avoid bans: Naukri ~50/day 3-6 min apart 8AM-11PM; LinkedIn ~20/day 9AM-9PM; company sites ~40/day. One browser, one task at a time.
 - Form questions are answered from his saved answers + resume facts. Anything personal it doesn't know (e.g. CGPA, consent, NDA, address, relatives) is asked to him; the job waits as "needs_answer" until he replies.
 - CAPTCHAs are never bypassed: those jobs wait for him to finish on the Mac (scripts/finish.sh). Sites that need an account (Workday, Taleo, Oracle) go to "apply yourself".
 - Free AI quota (Groq + Gemini) can run out; then work pauses and retries ("rate limited").
-- A thermal guard pauses the browser if the phone gets hot. Inbox is checked every few hours; recruiter replies are drafted and need his OK.
+- A thermal guard pauses the browser if the laptop gets hot. Inbox is checked every few hours; recruiter replies are drafted and need his OK.
 - Referral outreach drafts LinkedIn invites/messages that always wait for his Send.
 Statuses: new (unscored), scored (below threshold), queued, applying, ready (dry run), needs_answer, captcha, manual (apply yourself), claimed, applied, interview, rejected, failed, skipped, filtered.`;
 // Everyone else's agent: the same explanation without the owner's own setup, and true to their resume setting.
-const HOW_PERSON = () => HOW.replace("Runs on the owner's S20 phone 24/7.", 'Runs 24/7 on a server.')
+const HOW_PERSON = () => HOW.replace("Runs 24/7 on the owner's Dell laptop server (his S20 phone is the standby).", 'Runs 24/7 on a server.')
   .replace(/Naukri uses his original profile resume; LinkedIn and company sites get a tailored resume \(facts only\)\./, config().original_resume_only
     ? 'Naukri uses the Naukri profile resume; LinkedIn and company sites get the resume exactly as the person gave it, never edited.'
     : 'Naukri uses the Naukri profile resume; LinkedIn and company sites get a tailored resume (facts only).')
@@ -56,8 +56,8 @@ function context() {
 
 export async function ask(question) {
   const out = await llm([
-    { role: 'system', content: `${OWNER ? `You are "S20", the owner's assistant inside his private chat app, running on his phone. You answer questions about
-his job agent (and his phone)` : `You are the assistant inside this person's job agent chat. You answer questions about their job agent`} using ONLY the CONTEXT and HOW below. Be direct and short (2-6 sentences or a few bullets), use the actual
+    { role: 'system', content: `${OWNER ? `You are "Dell", the owner's assistant inside his private chat app, running on his Dell laptop server. You answer questions about
+his job agent (and his server)` : `You are the assistant inside this person's job agent chat. You answer questions about their job agent`} using ONLY the CONTEXT and HOW below. Be direct and short (2-6 sentences or a few bullets), use the actual
 numbers and names from the context, and explain causes in plain words. If the context doesn't contain the answer, say exactly what is
 missing and where ${OWNER ? 'he can look (hub pages: /jobs, /jobs/live, /jobs/errors, /jobs/referrals, /jobs/memory)' : 'they can look (the Jobs and Rules tabs)'}. Never invent jobs, numbers or errors.
 

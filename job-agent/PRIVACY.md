@@ -2,7 +2,7 @@
 
 *Last updated: 8 October 2026*
 
-Job Agent is a personal tool run by Guman Pratap Singh on his own phone server. It has exactly one user: its owner.
+Job Agent is a personal tool run by Guman Pratap Singh on his own home server. It has exactly one user: its owner.
 
 **What it handles.** Job listings from public job boards; the owner's own resume, answers to application questions,
 and recruiter emails in the owner's mailbox; WhatsApp messages between the agent and the owner's own number.
