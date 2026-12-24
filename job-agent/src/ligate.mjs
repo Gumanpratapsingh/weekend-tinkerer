@@ -12,7 +12,8 @@ import { userInfo } from 'node:os';
 import { DATA, PERSON, log, sleep } from './core.mjs';
 import { SHARED_DIR } from './holdoff.mjs';
 
-export const LIMITS = { gapMs: 12e3, jitterMs: 6e3, machinePerHour: 80, agentPerHour: 30, searchPerHour: 20,
+// Measured 2026-12-24: one request every 15 s got a 429 after 25 of them (about 5 minutes), so about one a minute.
+export const LIMITS = { gapMs: 45e3, jitterMs: 30e3, machinePerHour: 50, agentPerHour: 20, searchPerHour: 12,
   holdMs: 15 * 60e3, maxHoldMs: 12 * 3600e3, recentMs: 6 * 3600e3 };
 const HOUR = 3600e3;
 const DIR = existsSync(SHARED_DIR) ? SHARED_DIR : DATA;       // no shared folder (S20): this agent alone
@@ -38,7 +39,7 @@ async function locked(fn) {
 
 // ---------- the rules, without files or clocks ----------
 // s = { next: earliest time of the next request, until/streak: the hold, sent: [[time, agent, kind]] }
-// kind: 'search', 'jd' (a job's description), 'urgent' (the person pasted a link: only the gap and the hold apply).
+// kind: 'search', 'jd' (a job's description), 'urgent' (the person pasted a link: only the hold applies).
 export function blocked(s, who, kind, now) {
   if ((s.until || 0) > now) return 'holding off linkedin.com';
   if (kind === 'urgent') return null;
@@ -51,8 +52,8 @@ export function blocked(s, who, kind, now) {
 }
 // Books the next slot; returns when it is.
 export function book(s, who, kind, now, rnd = Math.random()) {
-  const at = Math.max(now, s.next || 0);
-  s.next = at + LIMITS.gapMs + rnd * LIMITS.jitterMs;
+  const at = kind === 'urgent' ? now : Math.max(now, s.next || 0);   // a person is waiting: straight away, the queue moves back
+  s.next = Math.max(at, s.next || 0) + LIMITS.gapMs + rnd * LIMITS.jitterMs;
   s.sent = [...(s.sent || []).filter(([t]) => t > now - HOUR), [at, who, kind]];
   return at;
 }

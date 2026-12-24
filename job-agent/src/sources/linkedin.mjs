@@ -61,7 +61,7 @@ export async function fetchLinkedin({ fresh = false, locations = null, queries: 
 
 // Openings at the people's target companies, searched by company name instead of waiting for a role search to turn them up.
 // A few companies per run, taking turns; the place in the list survives restarts. Only for people with company_focus on.
-export async function fetchCompanyJobs(perRun = 4) {
+export async function fetchCompanyJobs(perRun = 2) {
   const c = config(), names = c.referrals?.companies || [];
   if (!Number.isFinite(c.company_focus?.small_daily_cap) || !names.length) return [];
   const out = [];

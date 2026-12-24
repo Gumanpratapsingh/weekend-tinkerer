@@ -49,8 +49,8 @@ export async function fetchNcr() {
   // run as their logged-in session, so they rest at night; everything found overnight is scored and ready by the morning.
   const h = istHour(), night = h >= 23 || h < 5;
   const naukriOk = !night && hasSession('naukri') && getKv('session_naukri') !== 'expired';
-  // LinkedIn: two queries per run with their own place in the list, because its requests are few (src/ligate.mjs).
-  for (let k = 0; k < Math.min(2, queries.length) && guestReady('search'); k++) {
+  // LinkedIn: one query per run with its own place in the list, because its requests are few (src/ligate.mjs).
+  for (let k = 0; k < Math.min(1, queries.length) && guestReady('search'); k++) {
     const i = Number(getKv('ncr_li_cursor', 0)) % queries.length;
     out.push(...(await fetchLinkedin({ fresh: true, locations: n.linkedin.map((location) => ({ location })), queries: [queries[i]], pages: backfill ? 2 : 1,
       window: backfill ? 'r604800' : 'r86400', allJobs: true, levels: '2%2C3%2C4' }).catch(() => [])).filter(isNcr));   // + Mid-Senior: many 2-4 yr roles

@@ -14,8 +14,8 @@ import { fetchWellfound } from './sources/wellfound.mjs';
 import { scoreJob } from './score.mjs';
 import { fetchNcr, ncrOn, ncrAuto, isNcr, ncrMin, NCR_NOTE } from './ncr.mjs';
 
-export const SOURCES = { ats: fetchAts, linkedin: () => fetchLinkedin({ max: 15 }), remotive: fetchRemotive, naukri: fetchNaukri, feeds: fetchFeeds, aggregators: fetchAggregators, wellfound: fetchWellfound,
-  fresh: async () => [...await fetchNaukriFresh(), ...await fetchLinkedin({ max: 3 })], ncr: fetchNcr, companies: fetchCompanyJobs };
+export const SOURCES = { ats: fetchAts, linkedin: () => fetchLinkedin({ max: 10 }), remotive: fetchRemotive, naukri: fetchNaukri, feeds: fetchFeeds, aggregators: fetchAggregators, wellfound: fetchWellfound,
+  fresh: async () => [...await fetchNaukriFresh(), ...await fetchLinkedin({ max: 2 })], ncr: fetchNcr, companies: fetchCompanyJobs };
 
 // Any Greenhouse/Lever/Ashby link seen in a feed adds that company's board to the list searched directly.
 function learnBoard(url) {
