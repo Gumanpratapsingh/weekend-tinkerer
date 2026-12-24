@@ -307,10 +307,16 @@ export async function fill(page, fields, answers, { resume } = {}) {
         if (isPicker) {
           await page.waitForTimeout(2000);
           const opts = page.locator('[role="option"]:visible, .pac-item:visible, li[class*="suggestion"]:visible, li[class*="option"]:visible');
+          const city = String(v).split(',')[0].trim();
+          const match = (all) => all.findIndex((t) => !/^\s*no (match|result|location)/i.test(t) && t.toLowerCase().includes(city.toLowerCase()));
+          // "Chennai, India" finds nothing where "Chennai" does (openings.co: "No matching locations", then "Select a location
+          // from the list" at Submit, 6 times on 2026-12-23): search again with the city alone.
+          if (city !== String(v).trim() && await opts.count() && match(await opts.allInnerTexts()) < 0) {
+            await el.fill(''); await el.pressSequentially(city, { delay: 70 });
+            await page.waitForTimeout(2000);
+          }
           if (await opts.count()) {
-            const want = String(v).split(',')[0].trim().toLowerCase();
-            const all = await opts.allInnerTexts();
-            const i = Math.max(0, all.findIndex((t) => t.toLowerCase().includes(want)));
+            const i = Math.max(0, match(await opts.allInnerTexts()));
             await opts.nth(i).click().catch(() => {});
           }                                                 // (never press Enter here: it can submit the form early)
         }

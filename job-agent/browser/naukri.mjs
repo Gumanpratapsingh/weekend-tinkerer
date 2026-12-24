@@ -232,7 +232,11 @@ export default {
           }
           return { status: 'needs_answer', unknown, shot: await snap(page, 'naukri-question') };
         }
-        await answer(page, q, answers.a);
+        // An answer box this code can't work: keep the page as evidence and name the question, instead of three blind retries.
+        try { await answer(page, q, answers.a); } catch (e) {
+          if (!/Timeout[^]*contenteditable/i.test(e.message)) throw e;
+          return { status: 'manual', reason: `could not type the answer to "${q.label.slice(0, 100)}" on Naukri`, shot: await snap(page, 'naukri-stuck-question') };
+        }
         sent.push({ label: q.label.slice(0, 200), value: String(answers.a).slice(0, 300) });
         await page.waitForTimeout(2500);
       }
@@ -279,14 +283,30 @@ async function currentQuestion(page) {
   });
 }
 
+// Fill separate day / month / year boxes from a "DD-MM-YYYY" answer. False (nothing typed) unless all three are there.
+async function fillDateParts(page, value) {
+  const m = String(value).trim().match(/^(\d{1,2})[-/. ]+(\d{1,2})[-/. ]+(\d{4})$/);
+  if (!m) return false;
+  const boxes = await page.locator('[class*="chatbot_Drawer"] input:visible').all();
+  const hints = await Promise.all(boxes.map((b) => b.evaluate((e) => `${e.name} ${e.placeholder} ${e.id} ${e.getAttribute('aria-label') || ''}`).catch(() => '')));
+  const at = [/\bday\b|\bdd\b/i, /\bmonth\b|\bmm\b/i, /\byear\b|\byyyy\b/i].map((re) => hints.findIndex((h) => re.test(h)));
+  if (at.includes(-1) || new Set(at).size !== 3) return false;
+  for (let i = 0; i < 3; i++) await boxes[at[i]].fill(m[i + 1].padStart(2, '0'));
+  return true;
+}
 async function answer(page, q, value) {
   if (q.options.length) {
     const opt = page.locator('[class*="chatbot_Drawer"] label, [class*="chatbot_Drawer"] [class*="chip"]', { hasText: value }).first();
     await opt.click({ timeout: 5000 });
   } else {
     const box = page.locator('[class*="chatbot_Drawer"] [contenteditable="true"], [class*="chatbot_Drawer"] textarea, [class*="chatbot_Drawer"] input[type="text"]').first();
-    await box.click();
-    await box.fill(String(value)).catch(() => page.keyboard.type(String(value)));
+    // "Date of Birth" hides the text box and shows its own day / month / year boxes: clicking the hidden one timed out
+    // (Narayana Health, 12 errors on 2026-12-14 and 12-23).
+    if (!await box.isVisible().catch(() => false) && await fillDateParts(page, value)) { /* filled */ }
+    else {
+      await box.click({ timeout: 8000 });
+      await box.fill(String(value)).catch(() => page.keyboard.type(String(value)));
+    }
   }
   await page.locator('[class*="chatbot_Drawer"] [class*="sendMsg"], [class*="chatbot_Drawer"] button:has-text("Save"), [class*="chatbot_Drawer"] [class*="send"]').first().click({ timeout: 5000 });
 }
