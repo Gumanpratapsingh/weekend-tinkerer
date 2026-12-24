@@ -1,23 +1,28 @@
 // Helpers shared by the job sources, plus the cheap (no-LLM) filters every job passes before scoring.
 import { config } from '../core.mjs';
 import { held, holdOff } from '../holdoff.mjs';
+import { guestTurn, guestLimited } from '../ligate.mjs';
 
 export const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
 // 429 "too many requests": that site is left alone for 12-18 h (src/holdoff.mjs); later calls fail at once without sending anything.
-async function guarded(url, init) {
+// LinkedIn's public pages go through their own slow queue instead (src/ligate.mjs): short waits, shared by every agent.
+async function guarded(url, init, kind = 'jd') {
   const site = new URL(url).hostname.replace(/^www\./, '');
-  if (held(site)) throw new Error(`429 holding off ${site}`);
-  const r = await fetch(url, init);
-  if (r.status === 429) holdOff(site, undefined, { shared: true });   // logged-out fetches are limited per IP: hold every agent
+  const guest = site === 'linkedin.com';
+  if (guest) await guestTurn(kind);
+  else if (held(site)) throw new Error(`429 holding off ${site}`);
+  const r = await fetch(url, init());                                 // init() here: its timeout must not run while waiting for a turn
+  if (r.status === 429 && guest) await guestLimited(r.headers.get('retry-after'));
+  else if (r.status === 429) holdOff(site, undefined, { shared: true });   // logged-out fetches are limited per IP: hold every agent
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r;
 }
 export async function getJson(url, opts = {}) {
-  return (await guarded(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(30000), ...opts })).json();
+  return (await guarded(url, () => ({ headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(30000), ...opts }))).json();
 }
-export async function getText(url) {
-  return (await guarded(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'en-IN,en;q=0.9' }, signal: AbortSignal.timeout(30000) })).text();
+export async function getText(url, { kind } = {}) {
+  return (await guarded(url, () => ({ headers: { 'User-Agent': UA, 'Accept-Language': 'en-IN,en;q=0.9' }, signal: AbortSignal.timeout(30000) }), kind)).text();
 }
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };

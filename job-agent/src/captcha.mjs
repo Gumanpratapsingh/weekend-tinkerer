@@ -30,6 +30,8 @@ export function expireStale() {
   const b = run("UPDATE jobs SET status = 'skipped', status_note = 'dropped: no answer within 5 days, the job has probably closed' WHERE status = 'needs_answer' AND found_at < ?", cut(5)).changes;
   // Queued for over a week: it has most likely closed, and the agent keeps finding fresh ones. Jobs the person queued or answered stay.
   const c = run("UPDATE jobs SET status = 'skipped', status_note = 'dropped: queued over 7 days, the job has probably closed' WHERE status = 'queued' AND found_at < ? AND COALESCE(priority, 0) = 0 AND COALESCE(status_note, '') NOT IN ('queued by you', 'answers received')", cut(7)).changes;
+  const n = run("UPDATE jobs SET status = 'skipped', status_note = 'dropped: found over 7 days ago and never read, the job has probably closed' WHERE status = 'new' AND source = 'linkedin' AND COALESCE(description, '') = '' AND found_at < ?", cut(7)).changes;
+  if (n) log(`stale: dropped ${n} LinkedIn job(s) whose description was never fetched`);
   if (c) log(`stale: dropped ${c} queued job(s) older than 7 days`);
   // Questions only for jobs no longer waiting (dropped above, skipped, closed, applied) or for sent/discarded email drafts:
   // they kept piling up in Cupboard (2026-11-28: 340 of 408 open questions were for skipped jobs). A requeued job asks again.

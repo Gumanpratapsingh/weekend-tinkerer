@@ -12,6 +12,7 @@ import { tailor, baseResume } from './tailor.mjs';
 import { getText, htmlToText, decode } from './sources/common.mjs';
 import { companyKey } from './companies.mjs';
 import { linkedinPaused, linkedinHours } from './liguard.mjs';
+import { guestReady } from './ligate.mjs';
 
 run('CREATE TABLE IF NOT EXISTS ncr_sent (job_id TEXT PRIMARY KEY, sent_at INTEGER NOT NULL)');
 
@@ -48,10 +49,15 @@ export async function fetchNcr() {
   // run as their logged-in session, so they rest at night; everything found overnight is scored and ready by the morning.
   const h = istHour(), night = h >= 23 || h < 5;
   const naukriOk = !night && hasSession('naukri') && getKv('session_naukri') !== 'expired';
+  // LinkedIn: two queries per run with their own place in the list, because its requests are few (src/ligate.mjs).
+  for (let k = 0; k < Math.min(2, queries.length) && guestReady('search'); k++) {
+    const i = Number(getKv('ncr_li_cursor', 0)) % queries.length;
+    out.push(...(await fetchLinkedin({ fresh: true, locations: n.linkedin.map((location) => ({ location })), queries: [queries[i]], pages: backfill ? 2 : 1,
+      window: backfill ? 'r604800' : 'r86400', allJobs: true, levels: '2%2C3%2C4' }).catch(() => [])).filter(isNcr));   // + Mid-Senior: many 2-4 yr roles
+    setKv('ncr_li_cursor', (i + 1) % queries.length);
+  }
   for (let k = 0; k < per; k++) {
     const i = Number(getKv('ncr_cursor', 0)) % queries.length, q = queries[i];
-    out.push(...(await fetchLinkedin({ fresh: true, locations: n.linkedin.map((location) => ({ location })), queries: [q], pages: backfill ? 2 : 1,
-      window: backfill ? 'r604800' : 'r86400', allJobs: true, levels: '2%2C3%2C4' }).catch(() => [])).filter(isNcr));   // + Mid-Senior: many 2-4 yr roles
     if (naukriOk) for (const location of n.naukri) {
       const r = await browserTask('naukri_search', { plan: [{ location, queries: [q] }], experience: c.experience_years,
         pages: backfill ? 3 : 2, jobAge: backfill ? 7 : 1 }, 15 * 60e3).catch((e) => { log(`ncr naukri "${q}": ${e.message}`); return { jobs: [] }; });
@@ -125,7 +131,7 @@ async function jobFromUrl(url) {
       const d = await browserTask('naukri_job', { jobId: base.id.split(':')[1], url }, 90000);
       description = htmlToText(d.description || ''); if (d.external) base.apply_type = 'external';
     } else if (base.source === 'linkedin') {
-      const html = await getText(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${base.id.split(':')[1]}`);
+      const html = await getText(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${base.id.split(':')[1]}`, { kind: 'urgent' });
       const pick = (re) => decode((re.exec(html)?.[1] || '').replace(/<[^>]+>/g, '').trim());
       title = pick(/top-card-layout__title[^>]*>([\s\S]*?)<\/h2>/) || title;
       company = pick(/topcard__org-name-link[^>]*>([\s\S]*?)<\/a>/);

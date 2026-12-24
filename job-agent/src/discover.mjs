@@ -2,7 +2,7 @@
 // and queue the ones at or above min_score for applying.
 import { config, log, sleep } from './core.mjs';
 import { one, all, run, event, dedupeKey, getKv, setKv } from './db.mjs';
-import { held } from './holdoff.mjs';
+import { guestReady } from './ligate.mjs';
 import { experienceOk, maxSalaryLpa } from './sources/common.mjs';
 import { fetchAts } from './sources/ats.mjs';
 import { fetchLinkedin, fetchCompanyJobs, linkedinDescription } from './sources/linkedin.mjs';
@@ -14,8 +14,8 @@ import { fetchWellfound } from './sources/wellfound.mjs';
 import { scoreJob } from './score.mjs';
 import { fetchNcr, ncrOn, ncrAuto, isNcr, ncrMin, NCR_NOTE } from './ncr.mjs';
 
-export const SOURCES = { ats: fetchAts, linkedin: fetchLinkedin, remotive: fetchRemotive, naukri: fetchNaukri, feeds: fetchFeeds, aggregators: fetchAggregators, wellfound: fetchWellfound,
-  fresh: async () => [...await fetchNaukriFresh(), ...await fetchLinkedin({ fresh: true })], ncr: fetchNcr, companies: fetchCompanyJobs };
+export const SOURCES = { ats: fetchAts, linkedin: () => fetchLinkedin({ max: 15 }), remotive: fetchRemotive, naukri: fetchNaukri, feeds: fetchFeeds, aggregators: fetchAggregators, wellfound: fetchWellfound,
+  fresh: async () => [...await fetchNaukriFresh(), ...await fetchLinkedin({ max: 3 })], ncr: fetchNcr, companies: fetchCompanyJobs };
 
 // Any Greenhouse/Lever/Ashby link seen in a feed adds that company's board to the list searched directly.
 function learnBoard(url) {
@@ -57,14 +57,15 @@ export async function discover(sourceName) {
 // Score new jobs (oldest first). Stops quietly when the free LLM budget runs out; picks up next round.
 export async function scoreNew(limit = 25) {
   const min = config().min_score;
-  // During a LinkedIn hold its jobs with no description can't be scored: leave them out so they don't fill the batch and block every other source.
-  const noJd = held('linkedin.com') ? "AND NOT (source = 'linkedin' AND COALESCE(description, '') = '')" : '';
+  // While LinkedIn requests must wait (src/ligate.mjs) its jobs with no description can't be scored: leave them out so they don't fill the batch and block every other source.
+  const noJd = !guestReady('jd') ? "AND NOT (source = 'linkedin' AND COALESCE(description, '') = '')" : '';
   const jobs = all(`SELECT * FROM jobs WHERE status = 'new' ${noJd} ORDER BY priority DESC, found_at LIMIT ?`, limit);
-  let queued = 0;
+  let queued = 0, noTurn = false;
   for (const job of jobs) {
     if (!job.description && job.source === 'linkedin') {
+      if (noTurn) continue;
       try { job.description = await linkedinDescription(job); run('UPDATE jobs SET description = ? WHERE id = ?', job.description, job.id); }
-      catch (e) { log(`linkedin jd ${job.id}: ${e.message}`); continue; }
+      catch (e) { noTurn = /^429/.test(e.message); log(`linkedin jd ${job.id}: ${e.message}`); continue; }
     }
     const lpa = maxSalaryLpa(job.description);
     if ((config().min_salary_lpa || 0) && lpa != null && lpa < config().min_salary_lpa) {
