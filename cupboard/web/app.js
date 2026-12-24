@@ -1505,7 +1505,8 @@ const listCache = new Map(), listPending = new Set();
 const back = (href) => h('a', { class: 'icon back', href, 'data-link': true, 'aria-label': 'Back' }, ic('back'));
 const EVERY = { daily: 'every day', weekly: 'every week', monthly: 'every month' };
 async function loadTogether() {
-  state.tg = await api('/together');
+  const [tg, { pages }] = await Promise.all([api('/together'), api('/pages').catch(() => ({ pages: [] }))]);
+  state.tg = tg; state.pages = pages;
   for (const l of state.tg.lists) listCache.set(l.id, l);
   return state.tg;
 }
@@ -1681,10 +1682,14 @@ function listRow(l) {
       h('div', { class: 'prev' }, h('span', {}, `${!n ? 'empty' : left ? `${left} of ${n} left` : `all ${n} done ✓`} · ${sharedWith(l.conv)}`))),
     h('div', { class: 'prog', 'aria-hidden': 'true' }, h('i', { style: `width:${n ? Math.round(((n - left) / n) * 100) : 0}%` })));
 }
+// Private pages made for this person (server/pages.mjs): each opens full screen and links back here.
+const pageRow = (p) => h('a', { class: 'row', href: `/page/${p.name}`, 'data-link': true }, h('div', { class: 'temo' }, ic('doc')),
+  h('div', { class: 'mid' }, h('div', { class: 'name' }, h('span', {}, p.title)), h('div', { class: 'prev' }, h('span', {}, 'Page · only you'))));
 function drawLists(box) {
   const active = state.tg.lists.filter((l) => !l.archived), arch = state.tg.lists.filter((l) => l.archived);
   const chip = (label, fn) => { const b = h('button', { type: 'button' }, label); b.addEventListener('click', fn); return b; };
   box.replaceChildren(...[
+    ...(state.pages || []).map(pageRow),
     ...(active.length ? active.map(listRow) : [h('p', { class: 'empty' }, 'No lists yet. Start one:')]),
     h('div', { class: 'chips flat twrap' }, chip('🛒 Groceries', () => listForm({ emoji: '🛒', title: 'Groceries' })), chip('✅ To-dos', () => listForm({ emoji: '✅', title: 'To-dos' })),
       chip('🧳 Packing', () => listForm({ emoji: '🧳', title: 'Packing' })), chip('＋ Other list', () => listForm())),

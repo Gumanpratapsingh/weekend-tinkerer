@@ -814,7 +814,7 @@ async function api(req, res, path, query) {
   }
 
   if (await monitor.route(req, res, path, query, me)) return;
-  if (!PROD && pageRoute(req, res, path, me, err)) return;
+  if (!PROD && await pageRoute(req, res, path, me, { err, send, readJson })) return;
   if (!PROD && await together.route(req, res, path, query, me)) return;
   if (!PROD && await wedding.route(req, res, path, query, me)) return;
   if (await calls.route(req, res, path, query, me)) return;
