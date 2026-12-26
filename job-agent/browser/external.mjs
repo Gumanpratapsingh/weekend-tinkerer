@@ -19,13 +19,18 @@ const TRACKER = /doubleclick\.net|googleadservices|googlesyndication|google-anal
 // "Application and CV submitted successfully!" (Lovee, twice on 2026-12-23) and Webflow's "Your submission has been received!" were sent but read as failed.
 const DONE = /thank(s| you) for (applying|your (application|interest))|application (has been )?(submitted|received|sent)|we('ve| have) received your application|we('ve| have) got your (submission|application)|successfully (submit?ted|applied)|your application is on (its|the) way|thanks? (you )?for submitting|application and (cv|resume) submitted|your submission has been received/i;
 
-async function knownAts(url) {
+export async function knownAts(url) {
   const m = /(?:boards|job-boards)\.greenhouse\.io\/([\w-]+)\/jobs\/(\d+)|greenhouse\.io\/embed\/job_app\?.*for=([\w-]+).*token=(\d+)/.exec(url);
   if (m) return { task: 'apply_greenhouse', id: `greenhouse:${m[1] || m[3]}:${m[2] || m[4]}`, apply_url: url };
   const l = /jobs\.lever\.co\/([\w-]+)\/([0-9a-f-]{36})/.exec(url);
   if (l) return { task: 'apply_lever', id: `lever:${l[1]}:${l[2]}`, apply_url: `https://jobs.lever.co/${l[1]}/${l[2]}/apply` };
   const a = /jobs\.ashbyhq\.com\/([\w.-]+)\/([0-9a-f-]{36})/.exec(url);
   if (a) return { task: 'apply_ashby', id: `ashby:${a[1]}:${a[2]}`, apply_url: `https://jobs.ashbyhq.com/${a[1]}/${a[2]}/application` };
+  // CareerPuck is a front page over a Greenhouse board: its Apply only scrolls to an email box, but the same job id opens the real
+  // form on Greenhouse (TrueFoundry 2026-12-25). Only when Greenhouse knows that job: other CareerPuck boards sit on other systems.
+  const c = /app\.careerpuck\.com\/job-board\/([\w-]+)\/job\/(\d+)/.exec(url);
+  if (c && await fetch(`https://boards-api.greenhouse.io/v1/boards/${c[1]}/jobs/${c[2]}`, { signal: AbortSignal.timeout(15000) }).then((r) => r.ok, () => false))
+    return { task: 'apply_greenhouse', id: `greenhouse:${c[1]}:${c[2]}`, apply_url: url };
   return null;
 }
 

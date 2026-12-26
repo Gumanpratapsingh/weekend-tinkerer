@@ -8,6 +8,12 @@ import { solveCaptcha, solverConfigured } from './captcha-solver.mjs';
 const DONE = /thank you for (applying|your (application|interest))|application (has been )?(submitted|received)|congratulations|we('ve| have) received your application|successfully submitted|your application was submitted/i;
 // Workday's page for a removed posting; it used to end as "wizard completed without final confirmation" (2026-11-02).
 const GONE = /no longer (accepting|available)|job (has been )?closed|position has been filled|page you are looking for doesn.t exist/i;
+// Workday's own outage page, served with a 200 (seen 2026-12-26): nothing to fill, try again later.
+const DOWN = /Workday is currently unavailable|experiencing a service interruption/i;
+
+// The fields named in the wizard's "Errors Found" box after Next, [] when the step was accepted.
+export const stepErrors = (page) => page.locator('[data-automation-id="errorHeading"] li button').evaluateAll((els) =>
+  els.map((e) => (e.textContent || '').replace(/\s+/g, ' ').replace(/^Error\s*-?\s*/i, '').trim()).filter(Boolean)).catch(() => []);
 
 export function isWorkday(url) {
   return /myworkdayjobs\.com|myworkdaysite\.com|\.workday\.com/i.test(String(url || ''));
@@ -35,9 +41,11 @@ export async function applyWorkday({ job, resume, dryRun = false, keepOpen = fal
     await page.goto(job.apply_url, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForTimeout(3000);
 
-    if (GONE.test(await page.innerText('body').catch(() => ''))) {
+    const opening = await page.innerText('body').catch(() => '');
+    if (GONE.test(opening)) {
       return { status: 'closed' };
     }
+    if (DOWN.test(opening)) return { status: 'failed', reason: 'Workday is unavailable right now', shot: await snap('wd-down') };
 
     // 1. Wait for and click the main Apply button
     const applySel = '[data-automation-id="adventureButton"], [data-automation-id="applyButton"], a:has-text("Apply"), button:has-text("Apply")';
@@ -70,7 +78,7 @@ export async function applyWorkday({ job, resume, dryRun = false, keepOpen = fal
     }
 
     // 4. Stepper Wizard loop (up to 7 steps). sent: every step's answers as read back from the page, for "what I sent".
-    const sent = []; let sentShot = null;
+    const sent = []; let sentShot = null, stuck = '';
     for (let step = 1; step <= 7; step++) {
       await page.waitForTimeout(3000);
 
@@ -125,6 +133,11 @@ export async function applyWorkday({ job, resume, dryRun = false, keepOpen = fal
       if (DONE.test(afterText) || /thank|success|confirm/i.test(page.url())) {
         return { status: 'applied', shot: await snap('wd-done'), filled: sent, sent_shot: sentShot };
       }
+      // Rejected twice for the same fields: say which, instead of pressing Next until step 7 and ending as "wizard completed" (JLL and
+      // Aristocrat never left "My Information": How Did You Hear About Us, State, Phone Device Type; found 2026-12-26).
+      const errs = (await stepErrors(page)).join('", "');
+      if (errs && errs === stuck) return { status: 'manual', reason: `Workday form not accepted, fill in: "${errs}"`.slice(0, 300), shot: await snap('wd-stuck'), filled: sent };
+      stuck = errs;
     }
 
     const finalBody = await page.innerText('body').catch(() => '');
