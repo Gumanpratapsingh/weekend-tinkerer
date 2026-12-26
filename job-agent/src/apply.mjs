@@ -137,6 +137,7 @@ export async function applyJob(job, { dryRun = false } = {}) {
     }
     // Tried before: Naukri then shows "Applied" for my own "Apply on company site" click, not for a sent form.
     job.tried = !!one('SELECT 1 FROM attempts WHERE job_id = ? LIMIT 1', job.id);
+    job.unsent = job.tried && neverSent(all('SELECT status, reason FROM attempts WHERE job_id = ?', job.id));
     const t0 = Date.now();
     const res = await browserTask(`apply_${job.apply_type}`, { job, resume, dryRun }, 30 * 60e3)   // may wait behind a search task
       .catch((e) => { record(job, t0, { status: 'error', reason: e.message }); throw e; });
@@ -152,6 +153,11 @@ export async function applyJob(job, { dryRun = false } = {}) {
     return { status: 'error', reason: e.message };
   }
 }
+
+// Every earlier attempt stopped before Submit was pressed, so a retry can't apply twice. Anything unclear (an error, a timeout,
+// "no confirmation seen") counts as maybe sent. The Naukri-badge stop itself never reaches a form.
+const BEFORE_SUBMIT = /^(could not find the application form|no fillable form found|no submit button found|form incomplete, Submit disabled|form check failed, not submitted|company form not confirmed)/i;
+export const neverSent = (attempts) => attempts.every((a) => a.status === 'needs_answer' || BEFORE_SUBMIT.test(a.reason || ''));
 
 function record(job, t0, res) {
   try {

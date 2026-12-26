@@ -211,6 +211,13 @@ async function applyExternal({ job, resume, dryRun = false, keepOpen = false, se
         // Naukri marks a job "Applied" as soon as "Apply on company site" is clicked: on a retry that badge is my own earlier
         // click, not a sent form (Sneh, Intech: company form failed, then the retry recorded them as applied).
         const naukriBadge = /naukri\.com/.test(url) && await page.locator('#already-applied, button:has-text("Applied"):visible').count().catch(() => 0);
+        // When no earlier attempt got as far as Submit, go straight to the company page it had reached (108 retries ended here by 2026-12-26).
+        if (naukriBadge && job.unsent && /^https?:/.test(job.company_url || '') && !/naukri\.com/.test(job.company_url)) {
+          progress(`Company site: back to ${job.company_url.slice(0, 100)}`);
+          await page.goto(job.company_url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+          await page.waitForTimeout(3000);
+          continue;
+        }
         if (naukriBadge && job.tried) return { status: 'manual', reason: 'company form not confirmed (Naukri only shows my company-site click as Applied)', shot: await snap('ext-unconfirmed') };
         if (naukriBadge
           || (/linkedin\.com/.test(url) && /\bApplied \d+ (seconds?|minutes?|hours?|days?|weeks?|months?) ago\b/i.test(bodyText.slice(0, 4000)))) return { status: 'already_applied' };
