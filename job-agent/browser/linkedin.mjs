@@ -107,8 +107,11 @@ export default {
       if (!await btn.count()) return { status: 'manual', reason: 'no Connect option (they may only allow Follow)', shot: await snap(page, 'ref-noconnect') };
       await btn.click({ timeout: 8000 });
       await page.waitForTimeout(2000);
-      const dialog = page.locator('div[role="dialog"]').last();
-      const dtext = await dialog.innerText().catch(() => '');
+      // Some profiles ask in a native <dialog>, like Withdraw does: looking only for div[role="dialog"] is the likely cause of
+      // 19 invites ending "waiting for Send without a note" (10 days to 2026-12-26). Only a box with a button on screen counts.
+      const dialog = page.locator('dialog, [role="dialog"]').filter({ has: page.locator('button:visible') }).last();
+      await dialog.waitFor({ state: 'attached', timeout: 6000 }).catch(() => {});
+      const dtext = await dialog.innerText({ timeout: 3000 }).catch(() => '');
       if (/weekly (invitation )?limit|reached the (weekly )?limit/i.test(dtext)) return { status: 'limit' };
       if (/enter their email|know .* outside of linkedin/i.test(dtext)) { await page.keyboard.press('Escape'); return { status: 'manual', reason: 'LinkedIn asks for their email to connect' }; }
       let withoutNote = false;
@@ -116,16 +119,16 @@ export default {
       if (note && await addNote.count()) {
         await addNote.click();
         await page.waitForTimeout(1200);
-        const box = page.locator('div[role="dialog"] textarea').last();
+        const box = page.locator(':is(dialog, [role="dialog"]) textarea').last();
         if (await box.count()) await box.fill(note);
         else withoutNote = true;                                           // note needs Premium / monthly note limit used
-        if (/premium|personalized invitations/i.test(await page.locator('div[role="dialog"]').last().innerText().catch(() => ''))) withoutNote = true;
+        if (/premium|personalized invitations/i.test(await dialog.innerText({ timeout: 3000 }).catch(() => ''))) withoutNote = true;
       } else withoutNote = true;
       progress(`LinkedIn: invite ready for ${url}${withoutNote ? ' (without note)' : ' with note'}`);
       if (dryRun) { const shot = await snap(page, 'ref-dry'); await page.keyboard.press('Escape'); return { status: 'dry_run', withoutNote, shot }; }
-      const sendBtn = page.locator('div[role="dialog"] button[aria-label*="Send"], div[role="dialog"] button:has-text("Send")').last();
-      if (withoutNote && !await sendBtn.isVisible().catch(() => false)) await page.locator('div[role="dialog"] button:has-text("Send without a note")').click({ timeout: 6000 });
-      else await sendBtn.click({ timeout: 8000 });
+      const sendBtn = page.locator(':is(dialog, [role="dialog"]) button:is([aria-label*="Send"], :has-text("Send")):visible').last();   // "Send without a note" too
+      if (!await sendBtn.count()) return { status: 'manual', reason: 'no Send button after Connect', shot: await snap(page, 'ref-nosend') };
+      await sendBtn.click({ timeout: 8000 });
       await page.waitForTimeout(3000);
       if (/weekly (invitation )?limit/i.test(await page.innerText('body').catch(() => ''))) return { status: 'limit' };
       return { status: 'invited', withoutNote, shot: await snap(page, 'ref-sent') };
