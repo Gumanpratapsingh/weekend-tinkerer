@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { one, all, run, HOME, MEDIA, botId, owner, getKv, setKv, BOT_NAME } from './db.mjs';
 import { fmt } from './together.mjs';
+import * as planlog from './planlog.mjs';
 
 const IST = 5.5 * 3600e3;
 const NAME = 'Assistant ✨';
@@ -68,7 +69,8 @@ export function install({ postMessage, emit, memberIds, together, log }) {
   // Health & glow chats: the personal wellness chat each person has. Photos get feedback; a question (ends with ?) or
   // a message starting with "@ai" gets an answer; everything else is left alone (it is mostly reminders).
   const isCoach = (convId) => !!one("SELECT 1 FROM convs WHERE id = ? AND kind = 'group' AND name LIKE 'Health & glow%'", convId);
-  const coachWants = (text) => /\?\s*$/.test(String(text || '')) || /^\s*@?(ai|coach|assistant)\b/i.test(String(text || ''));
+  // Someone with a plan page tells this chat what they did, so every message of theirs is read.
+  const coachWants = (text, me) => !!(me && planlog.planOf(me)) || /\?\s*$/.test(String(text || '')) || /^\s*@?(ai|coach|assistant)\b/i.test(String(text || ''));
   // Photos arrive one by one (two hands = two photos): wait until they stop coming, then answer all of them once.
   const pending = new Map();
   function onImage(me, convId, caption) {
@@ -152,10 +154,11 @@ export function install({ postMessage, emit, memberIds, together, log }) {
     const q = convs.map(() => '?').join(',');
     const lists = all(`SELECT l.title, (SELECT count(*) FROM list_items i WHERE i.list_id = l.id AND i.done = 0) AS open FROM lists l WHERE l.archived = 0 AND l.conv_id IN (${q})`, ...convs);
     const events = all(`SELECT * FROM events WHERE conv_id IN (${q}) AND (for_all = 1 OR created_by = ?) AND remind_at > ? ORDER BY remind_at LIMIT 8`, ...convs, me.id, Date.now());
-    const COACH = `You are the personal prep coach in ${names[me.id]}'s private "Health & glow" chat. ${names[me.id]} is the ${me.role === 'owner' ? 'groom' : 'bride'} and the wedding is on 12 December 2026.
-Their daily routine (sent as reminders here): skin care morning and night, water, protein-rich light meals, 8,000-10,000 steps, workouts, sleep by 11, and a nail plan:
+    const PLAN = coach ? planlog.prompt(me) : '';
+    const COACH = `You are the personal prep coach in ${names[me.id]}'s private "Health & glow" chat. ${names[me.id]} is the ${me.role === 'owner' ? 'groom' : 'bride'} and the wedding is on ${getKv('wedding_day') || '8 May 2027'}.${PLAN}
+Their ${PLAN ? 'skin and nail' : 'daily'} routine (sent as reminders here): ${PLAN ? 'skin care morning and night' : 'skin care morning and night, water, protein-rich light meals, 8,000-10,000 steps, workouts, sleep by 11'}, and a nail plan:
 cuticle oil + hand cream every night, gloves for dishes, no biting or picking, and on Sundays trim straight, file one direction, push cuticles back after a shower (never cut), buff ridges lightly every 2nd week.
-Photo check-ins are Sundays; the nail check-points are day 0 (12 Oct), day 30 (11 Nov), day 60 (11 Dec).
+Photo check-ins are Sundays.
 When they send photos: say what you actually see in each (for nails: shape and length, cuticles, ridges, peeling or splitting, colour, dryness, signs of biting; for face/hair/body: only
 what is visible), what is already good, and the 2-3 most useful things to do next. If earlier photos are attached for comparison, say what changed. If one hand or angle is missing, ask for it.
 Never diagnose: for yellow, thick, painful, very dark or sudden changes, an infection (redness, swelling, pus), or anything that worries you, tell them to see a dermatologist.
@@ -197,6 +200,9 @@ Coming up: ${events.map((e) => `${fmt(e.remind_at)} ${e.title}`).join('; ') || '
         } else if (a.type === 'idea' && a.text) {
           together.addToList({ convs: [convId], conv: convId, name: 'Feature ideas', emoji: '💡', items: [`${String(a.text).slice(0, 180)} (${names[me.id]})`], by: me.id });
           done.push('💡 Saved to Feature ideas');
+        } else if (PLAN && ['log', 'stage', 'habit'].includes(a.type)) {
+          const line = planlog.apply(me, a);
+          if (line) done.push(line);
         }
       } catch (e) { log('assistant action', e.message); }
     }
@@ -219,6 +225,8 @@ Coming up: ${events.map((e) => `${fmt(e.remind_at)} ${e.title}`).join('; ') || '
     setKv('assistant_privacy_note', '1');
     postMessage(ac, botId(), { kind: 'text', text: '🔒 Heads-up: photos and messages you send in this chat are read by Google\'s Gemini AI so I can answer. Keep private or intimate photos out of here (the chat between the two of you does not use AI).' }, { pushOnly: [] }).catch(() => {});
   }
+
+  if (process.env.CB_PROD !== '1') planlog.install({ postMessage, botId, log });
 
   return { isAssistant, isCoach, coachWants, onImage, reply, ensureConv, quiet, shouldReply, setQuiet };
 }

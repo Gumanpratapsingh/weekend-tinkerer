@@ -561,7 +561,7 @@ async function api(req, res, path, query) {
       }
       if (assistant.isAssistant(convId)) { if (assistant.shouldReply(text)) setImmediate(() => assistant.reply(me, convId).catch((e) => log('assistant', e.message))); }
       else if (!PROD && together.isRemind(text)) setImmediate(() => together.fromChat(me, conv, text).catch((e) => log('remind', e.message)));
-      else if (assistant.isCoach(convId) && assistant.coachWants(text)) setImmediate(() => assistant.reply(me, convId).catch((e) => log('assistant', e.message)));
+      else if (assistant.isCoach(convId) && assistant.coachWants(text, me)) setImmediate(() => assistant.reply(me, convId).catch((e) => log('assistant', e.message)));
       else if (isNcrConv(conv)) setImmediate(async () => {
         const agent = getKv(`ncragent:${me.id}`) || agentFor(me);
         try {

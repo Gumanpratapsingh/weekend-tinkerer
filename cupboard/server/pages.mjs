@@ -22,7 +22,7 @@ const saving = (name) => `${BASE}connect-src ${PUBLIC}/api/pages/${name}/data; s
 
 const read = (name, me) => { try { return readFileSync(join(ROOT, name, `${me.username}.html`), 'utf8'); } catch { return null; } };
 const plain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
-function merge(a, b) {
+export function merge(a, b) {
   const out = { ...a };
   for (const [k, v] of Object.entries(b)) if (k !== '__proto__') out[k] = plain(v) ? merge(plain(out[k]) ? out[k] : {}, v) : v;
   return out;
