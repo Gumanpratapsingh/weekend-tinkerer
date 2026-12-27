@@ -84,7 +84,8 @@ function direct(label, m) {
     [/^(current )?(city|location)$|where are you (currently )?(based|located)/, m.contact.location],
     [/^country( of residence)?$/, 'India'], [/(school|university|college)( name)?$/, m.education[0].school],
     ...(P.degree_answer ? [[/degree|highest (level of )?education|qualification/, P.degree_answer]] : []),
-    ...(P.graduation ? [[/graduation (date|year)|year of (graduation|passing)/, P.graduation]] : []), ...(P.field ? [[/field of study|major|discipline/, P.field]] : []),
+    // Not the year of another stage ("10th year of passing", "post graduation year"): those got the degree's year (2026-12-26).
+    ...(P.graduation && !/\b(10|10th|x|ten|tenth|12|12th|xii|twelve|twelfth|ssc|hsc|sslc|matric\w*|intermediate|high(er)? (secondary|school)|diploma|post ?grad\w*|pg|master\w*|mba|phd)\b/.test(l) ? [[/graduation (date|year)|year of (graduation|passing)/, P.graduation]] : []), ...(P.field ? [[/field of study|major|discipline/, P.field]] : []),
   ];
   for (const [re, v] of rules) if (re.test(l)) return v;
   return null;

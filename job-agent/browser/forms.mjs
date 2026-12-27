@@ -25,6 +25,10 @@ function describeFields(rootSel) {
       if (t && t.length < 120) return t;
     }
     if (el.id) { const l = root.querySelector(`label[for="${CSS.escape(el.id)}"]`); const t = clean(l?.innerText || l?.textContent); if (t) return t; }
+    // A box in a table row is named by its row and column: Shul Ventures' "10th | Percentage | Year of Passing" read as just "10th",
+    // so the school's name went into the percentage box (2026-12-26).
+    const cell = el.closest('td'), head = cell?.cellIndex > 0 && clean(cell.closest('table').querySelector('thead tr')?.cells[cell.cellIndex]?.innerText);
+    if (head) { const row = clean(cell.parentElement.cells[0]?.innerText); if (row) return `${row} ${head}`; }
     const by = el.getAttribute('aria-labelledby');
     if (by) { const t = by.split(' ').map((id) => document.getElementById(id)?.innerText).filter(Boolean).join(' '); if (t) return clean(t); }
     if (el.getAttribute('aria-label')) return clean(el.getAttribute('aria-label'));
@@ -108,6 +112,10 @@ function describeFields(rootSel) {
     el.dataset.jaKey = key;
     const f = { key, label: labelOf(el), type: t === 'select-one' ? 'select' : t, required, value: el.value || '' };
     if (el.tagName === 'SELECT') f.options = [...el.options].map((o) => clean(o.text)).filter((o) => o && !/^(select|choose|--)/i.test(o));
+    // A dropdown with no empty first choice shows its first option before anyone picks it ("Male" for someone whose answer is Female,
+    // 2026-12-20 and 26): that is not an answer, so it is asked like an empty box.
+    // (Not a dial code "+91 India" or a bare number, "0" months: right as they stand, and a pointless question.)
+    if (f.type === 'select' && f.options.length > 1 && el.selectedIndex === 0 && !el.options[0].defaultSelected && !/^(\+\d|\d+$)/.test(clean(el.options[0].text))) f.value = '';
     if (t === 'file') f.accept = el.accept || '';
     fields.push(f);
   }
@@ -124,7 +132,7 @@ async function openBox(el, timeout) {
 }
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-// Every calendar day a date string can mean: "23-09-2002" (day first, as the profile keeps it), ISO, "Sep 23, 2002", "23 September 2002".
+// Every calendar day a date string can mean: "23-09-2002" (day first, as the profile keeps it), ISO, "Sep 23, 2002", "23 September 2002", "23-sep-2002".
 // A numeric date with both parts <= 12 is ambiguous, so both readings are returned.
 function dayReadings(s) {
   const t = String(s ?? '').trim(), out = [];
@@ -132,7 +140,7 @@ function dayReadings(s) {
   let m;
   if ((m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/))) add(+m[1], +m[2], +m[3]);
   else if ((m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/))) { add(+m[3], +m[2], +m[1]); add(+m[3], +m[1], +m[2]); }
-  else if ((m = t.match(/^([a-z]{3,})\.? (\d{1,2}),? (\d{4})$/i)) || (m = t.match(/^(\d{1,2}) ([a-z]{3,})\.?,? (\d{4})$/i))) {
+  else if ((m = t.match(/^([a-z]{3,})\.? (\d{1,2}),? (\d{4})$/i)) || (m = t.match(/^(\d{1,2})[ -]([a-z]{3,})\.?,?[ -](\d{4})$/i))) {
     const [name, d] = /^\d/.test(m[1]) ? [m[2], m[1]] : [m[1], m[2]];
     const mi = MONTHS.findIndex((x) => x.startsWith(name.toLowerCase().slice(0, 3)));
     if (mi >= 0) add(+m[3], mi + 1, +d);
@@ -284,11 +292,14 @@ export async function fill(page, fields, answers, { resume } = {}) {
       } else if (f.type === 'date') {
         // "Immediately" / "30 days from notice" (a start date): that many days from today.
         const rel = String(v).match(/(\d+)\s*(day|week|month)s?\b/i);
-        const dt = /^immediate/i.test(String(v)) ? new Date() : rel ? new Date() : new Date(/^\w+ \d{4}$/.test(String(v)) ? `1 ${v}` : String(v));
+        // Day first, as the profile keeps it: new Date("23-09-2002") is invalid and left the birth date empty (3 forms).
+        const dt = day ? new Date(`${day}T00:00`) : /^immediate/i.test(String(v)) ? new Date() : rel ? new Date() : new Date(/^\w+ \d{4}$/.test(String(v)) ? `1 ${v}` : String(v));
         if (rel) dt.setDate(dt.getDate() + +rel[1] * { day: 1, week: 7, month: 30 }[rel[2].toLowerCase()]);
         const native = await el.evaluate((e) => e.type === 'date').catch(() => true);
+        // Local parts, not toISOString: midnight in India is still the day before in UTC (a birth date went in as 22 Sep, 2026-11-24).
+        const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         const mdy = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
-        await el.fill(Number.isNaN(+dt) ? String(v) : native ? dt.toISOString().slice(0, 10) : mdy(dt));
+        await el.fill(Number.isNaN(+dt) ? String(v) : native ? iso(dt) : mdy(dt));
       } else {
         const isPicker = PICKER.test(f.label);
         try {

@@ -17,7 +17,8 @@ const APPLY_TEXT = /^(apply( now| for this (job|position|role))?|apply on compan
 // New tabs that are ad/analytics trackers, not the job page (e.g. a doubleclick tab opened by the Apply click).
 const TRACKER = /doubleclick\.net|googleadservices|googlesyndication|google-analytics|googletagmanager|facebook\.com\/tr|bat\.bing|linkedin\.com\/px|ads\.|adservice|analytics\./i;
 // "Application and CV submitted successfully!" (Lovee, twice on 2026-12-23) and Webflow's "Your submission has been received!" were sent but read as failed.
-const DONE = /thank(s| you) for (applying|your (application|interest))|application (has been )?(submitted|received|sent)|we('ve| have) received your application|we('ve| have) got your (submission|application)|successfully (submit?ted|applied)|your application is on (its|the) way|thanks? (you )?for submitting|application and (cv|resume) submitted|your submission has been received/i;
+// So was Elementor's "Your submission was successful." (Clar Aqua, 2026-12-26).
+const DONE = /thank(s| you) for (applying|your (application|interest))|application (has been )?(submitted|received|sent)|we('ve| have) received your application|we('ve| have) got your (submission|application)|successfully (submit?ted|applied)|your application is on (its|the) way|thanks? (you )?for submitting|application and (cv|resume) submitted|your submission (has been received|(was|is|has been) successful)/i;
 
 export async function knownAts(url) {
   const m = /(?:boards|job-boards)\.greenhouse\.io\/([\w-]+)\/jobs\/(\d+)|greenhouse\.io\/embed\/job_app\?.*for=([\w-]+).*token=(\d+)/.exec(url);
