@@ -474,7 +474,10 @@ export default {
             // on "What is your over all experience?" stayed Invalid input), so check every earlier one still on the page.
             for (const { f, v } of past.values()) {
               if (!await modal.locator(`[data-ja-key="${f.key}"]`).count()) continue;
-              if (v == null || f.options?.length || !/\d/.test(String(v)) || !/[a-z]/i.test(String(v))) continue;
+              if (v == null || f.options?.length || !/\d/.test(String(v))) continue;
+              // "2.25" years in a box that takes whole numbers only (Embitel, 3 tries on 2026-12-28): the full years, never rounded up.
+              if (/^\d+\.\d+$/.test(String(v).trim()) && /years?|experience/i.test(f.label) && !/ctc|salary|lpa/i.test(f.label)) { stripped[f.key] = String(Math.floor(+v)); continue; }
+              if (!/[a-z]/i.test(String(v))) continue;
               if (!/ctc|salary|lpa|years?|experience|notice|tenure|age|days|months|number|how many|gpa|cgpa|percentage/i.test(f.label)) continue;
               const n = String(v).match(/\d+(\.\d+)?/)?.[0];
               if (n && n !== String(v)) stripped[f.key] = n;

@@ -102,6 +102,18 @@ async function settled(page, read) {
   }
 }
 
+// Decline a cookie banner that covers the form. Only a button inside something that talks about cookies: a form's own
+// "Decline to answer" must never be pressed.
+const declineBanner = (page) => page.evaluate(() => {
+  const b = [...document.querySelectorAll('button, a, [role="button"]')].find((e) => {
+    if (!e.getClientRects().length || !/^\s*((reject|decline)( all)?( cookies)?|only (necessary|essential)( cookies)?|necessary only)\s*$/i.test(e.innerText || '')) return false;
+    for (let a = e.parentElement, i = 0; a && i < 6 && !a.querySelector('input[type="file"], textarea'); a = a.parentElement, i++) if (/cookie/i.test(a.innerText || '')) return true;
+    return false;
+  });
+  b?.click();
+  return !!b;
+}).then((did) => did && page.waitForTimeout(1000)).catch(() => {});
+
 async function formScore(page) {
   return settled(page, () => page.evaluate(() => {
     const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -110,7 +122,8 @@ async function formScore(page) {
     const hasFile = inputs.some((e) => e.type === 'file');
     const hasEmail = inputs.some((e) => e.type === 'email' || /email/i.test(e.name + e.id + (e.placeholder || '')));
     const hasPassword = inputs.some((e) => e.type === 'password' && vis(e));
-    const hasName = inputs.some((e) => /name/i.test(`${e.name} ${e.id} ${e.placeholder || ''} ${e.getAttribute('autocomplete') || ''}`));
+    // Not the email box itself: a job-alert box hinting "name@email.com" passed for a name and an email field (Quest Global).
+    const hasName = inputs.some((e) => e.type !== 'email' && /name/i.test(`${e.name} ${e.id} ${e.placeholder || ''} ${e.getAttribute('autocomplete') || ''}`));
     return { n: inputs.length, hasFile, hasEmail, hasName, hasPassword };
   }));
 }
@@ -322,7 +335,16 @@ async function applyExternal({ job, resume, dryRun = false, keepOpen = false, se
           // Zoho Recruit asks "Fill Manually" or "Easy Apply" in a pop-up first (Royal Cyber 2026-11-25): the form is behind "Fill Manually".
           const manually = page.locator('input[type="button"][value="Fill Manually" i]:visible').first();
           if (await manually.count().catch(() => 0)) { await manually.click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(4000); }
-          const g = await formScore(page);
+          let g = await formScore(page);
+          // A cookie banner with no "decline" swallowed the click (Quest Global: 11 attempts on 2 jobs by 2026-12-28): the link's own
+          // address is the same step. Without this the next "Apply Now" down the page is tried, and that one is a similar job's.
+          const link = !p2 && !asked.length && page.url() === before && !g.hasFile && !(g.hasEmail && g.hasName) ? URL.parse(href, before) : null;
+          if (link && /^https?:$/.test(link.protocol) && /\/apply\b/i.test(link.pathname) && link.href.split('#')[0] !== before.split('#')[0]) {
+            progress(`Company site: the click did nothing, opening ${link.href.slice(0, 100)}`);
+            await page.goto(link.href, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+            await page.waitForTimeout(3500);
+            g = await formScore(page);
+          }
           // Nothing happened (same page, no form, no new tab): try the next-best Apply control.
           if (!p2 && !asked.length && page.url() === before && !g.hasFile && !(g.hasEmail && g.hasName)) continue;
           clicked = true;
@@ -355,6 +377,10 @@ async function applyExternal({ job, resume, dryRun = false, keepOpen = false, se
       // OpenCATS submits from an <img alt="Submit Application Now" onclick=…> with no button at all.
       if (!await submit.count()) submit = page.locator('img#submitApplicationNow:visible, img[alt="Submit Application Now"]:visible').first();
       if (!await submit.count()) return { status: 'manual', reason: 'no submit button found', shot };
+      // A cookie banner that came up late covered Submit, so the click never reached it (Workable, 2026-12-28).
+      await declineBanner(page);
+      // Disabled while the resume is still uploading (Workable again): give it up to 20 s.
+      for (let w = 0; w < 10 && !await submit.isEnabled().catch(() => true); w++) await page.waitForTimeout(2000);
       // Submit stays disabled while a required field is empty: name the empty fields instead of clicking in vain.
       if (!await submit.isEnabled().catch(() => true)) {
         const empty = await page.evaluate(() => [...document.querySelectorAll('input[required], select[required], textarea[required], [aria-required="true"]')]
