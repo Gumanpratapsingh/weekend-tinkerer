@@ -114,6 +114,11 @@ const declineBanner = (page) => page.evaluate(() => {
   return !!b;
 }).then((did) => did && page.waitForTimeout(1000)).catch(() => {});
 
+// A bot-check page that never let us through (Cloudflare's "Just a moment...", "Confirm you are human"). Its checkbox sits in a frame, so
+// the page has no "verify you are human" text of its own and ended as "could not find the application form" (10 on 2026-12-29).
+const botWall = async (page) => /^\s*(just a moment|checking your browser)/i.test(await page.title().catch(() => ''))
+  || /performing security verification|confirm you are human/i.test((await page.innerText('body').catch(() => '')).slice(0, 600));
+
 async function formScore(page) {
   return settled(page, () => page.evaluate(() => {
     const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -351,6 +356,14 @@ async function applyExternal({ job, resume, dryRun = false, keepOpen = false, se
           break;
         }
         if (!clicked) {
+          // Checked only now, since many of these pages open by themselves within seconds. Always the owner's to solve.
+          if (await botWall(page)) {
+            if (!keepOpen) return { status: 'manual', reason: 'captcha', shot: await snap('ext-captcha') };
+            console.log('   Bot check on the page: solve it in the browser window, the form will be filled right after.');
+            for (let w = 0; w < 150 && await botWall(page); w++) await page.waitForTimeout(2000);
+            await page.waitForTimeout(3000);
+            continue;
+          }
           const mail = await emailApply(page, job);
           if (mail) { progress(`Company site: applications go by email to ${mail.email}`); return { status: 'email', email: mail.email, subject: mail.subject, shot: await snap('ext-email') }; }
           // A passwordless sign-in page (an emailed login code, LinkedIn/Google sign-in) is an account wall too, not a missing form:

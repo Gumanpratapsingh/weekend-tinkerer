@@ -90,12 +90,17 @@ function describeFields(rootSel) {
       // The question's container: nearest fieldset/group, else the nearest ancestor holding 2+ options of this type.
       let fs = el.closest('fieldset, [role="radiogroup"], [role="group"]');
       if (!fs) { let a = el.parentElement; while (a && a !== root && a.querySelectorAll(`input[type="${t}"]`).length < 2) a = a.parentElement; fs = a && a !== root ? a : null; }
+      // Separate consent statements down a page are one question each, not options of the heading above them: Quest Global's two were
+      // read as "Add Work Experience", and the ";" in their text broke the answer (2026-12-29).
+      // (A fieldset around the whole form, as theirs is, groups nothing: it holds text boxes too.)
+      const consent = t === 'checkbox' && (!el.closest('fieldset, [role="group"]') || fs.querySelector('select, textarea, input:not([type="checkbox"], [type="radio"], [type="hidden"])')) && /\bI (hereby )?(agree|consent|acknowledge|accept|certify|declare|confirm|understand|have read)\b/i.test(labelOf(el));
+      if (consent) fs = null;
       const opts = fs ? [...fs.querySelectorAll(`input[type="${t}"]`)].map(labelOf) : [];
       // Question text = the container's first text that isn't one of its options.
       const lead = fs ? [...fs.querySelectorAll('legend, label, span, p, div, h3, h4')].map((n) => clean(n.childElementCount ? n.firstChild?.textContent : n.innerText))
         .find((x) => x && x.length > 2 && !opts.includes(x)) : '';
       const groupLabel = clean(fs?.querySelector('legend')?.innerText) || lead || textBefore(fs || el) || labelOf(fs || el);
-      const gname = t === 'radio' && el.name ? `r:${el.name}` : `${t}:${groupLabel || el.name || el.closest('fieldset')?.id || ''}`;
+      const gname = t === 'radio' && el.name ? `r:${el.name}` : consent ? `consent:${labelOf(el)}` : `${t}:${groupLabel || el.name || el.closest('fieldset')?.id || ''}`;
       const optLabel = labelOf(el);
       if (!groups.has(gname)) {
         const key = `f${pfx}${n++}`; groups.set(gname, key);
@@ -344,6 +349,16 @@ export async function fill(page, fields, answers, { resume } = {}) {
   }
 }
 
+// Dropdowns whose list changed because of another answer (Codec Networks: picking the Team reloads "Job title", so the title chosen
+// from the old list was gone, 3 forms on 2026-12-29): returned with the new list, to be asked again.
+async function changedLists(page, fields, answers) {
+  const asked = fields.filter((f) => f.type === 'select' && answers[f.key] != null && answers[f.key] !== '');
+  const now = await page.evaluate((keys) => keys.map((k) => { const el = document.querySelector(`select[data-ja-key="${k}"]`);
+    return el && [...el.options].map((o) => o.text.replace(/\s+/g, ' ').replace(/\*/g, '').trim()).filter((o) => o && !/^(select|choose|--)/i.test(o)); }), asked.map((f) => f.key)).catch(() => []);
+  return asked.flatMap((f, i) => now[i]?.length && now[i].join('|') !== f.options.join('|') && !now[i].some((o) => norm(o) === norm(answers[f.key]))
+    ? [Object.assign(f, { options: now[i], value: '' })] : []);
+}
+
 // Runs in the page: what each tagged field holds right now (null: the field is gone, the form re-rendered).
 function readValues(keys) {
   const out = {};
@@ -474,13 +489,24 @@ export async function fillForm(page, job, { root = null, resume, dryRun, partial
     if (!unknown.some((u) => u.key === f.key)) unknown.push({ key: f.key, label: f.label, type: f.type, required: true });
   }
   // Consent boxes are often not marked required but block submission: never submit with one unanswered.
-  const blocking = unknown.filter((u) => u.required || /agree|acknowledg|consent|terms|privacy|certify/i.test(u.label));
+  // An optional box for marketing messages is not one of those: it stays unticked (Quest Global's SMS box).
+  const blocking = unknown.filter((u) => u.required || (/agree|acknowledg|consent|terms|privacy|certify/i.test(u.label)
+    && !(u.type === 'checkbox' && /\bmarketing\b|\bpromotional\b|newsletter/i.test(u.label))));
   const filled = fields.filter((f) => answers[f.key] != null).map((f) => ({ label: f.label, value: String(answers[f.key]) }));
   const odd = !partial && oddField(blocking);
   if (odd) return { ...odd, fields: fields.length, filled };
   if (blocking.length && !partial) return { status: 'needs_answer', unknown: blocking, fields: fields.length, filled };
   await fill(page, fields, answers, { resume });                 // partial (owner handoff): fill all we know anyway
   if (blocking.length) return { status: 'needs_answer', unknown: blocking, fields: fields.length, filled };
+  const moved = await changedLists(page, fields, answers);
+  if (moved.length) {
+    const again = await resolveFields(moved, job);
+    for (const f of moved) answers[f.key] = again.answers[f.key];
+    // It had an answer before, so never leave the site's own first choice standing in for one.
+    const open = moved.filter((f) => answers[f.key] == null || answers[f.key] === '');
+    if (open.length && !partial) return { status: 'needs_answer', unknown: open.map((f) => again.unknown.find((u) => u.key === f.key) || f), fields: fields.length, filled };
+    await fill(page, moved, answers, { resume });
+  }
   // Read the form back before anything is submitted: a field the site emptied or changed after we filled it must never go
   // out (NETGEAR's Ashby form re-rendered and showed "No" for work authorization while our answer was "Yes").
   const check = await verifyFilled(page, fields, answers, { resume });
