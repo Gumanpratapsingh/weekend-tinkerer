@@ -63,6 +63,9 @@ const used = (id) => run('UPDATE questions SET uses = uses + 1 WHERE id = ?', id
 const LEGAL = /\b(nda|non-?disclosure|confidential(ity)? agreement|e-?signature|signature|sign(ed)? (here|below)|type your (full|legal) name|i agree to the terms|arbitration)\b/i;
 
 // Contact/profile fields answered straight from master.json (no AI call, never asked).
+// With www: Gem's forms call https://linkedin.com/in/... "not a valid LinkedIn URL".
+const linkedinUrl = (m) => `https://${m.contact.linkedin.replace(/^linkedin\.com/i, 'www.linkedin.com')}`;
+
 function direct(label, m) {
   const l = norm(label);
   const [first, ...rest] = m.name.split(' ');
@@ -78,7 +81,7 @@ function direct(label, m) {
     [/^(full |your |legal )?name$|^name /, m.name],
     [/how (should|can|do) we (communicate|contact|reach)|best way to (reach|contact)|preferred (method|mode|way) of (contact|communication)|contact preference/,
       `Email: ${m.contact.email} · Phone: ${m.contact.phone}`], [/e ?mail/, m.contact.email], [/phone|mobile|contact number/, m.contact.phone.replace(/^\+?91[-\s]?/, '')],   // 10 digits; country code is its own field
-    ...(m.contact.linkedin ? [[/linkedin/, `https://${m.contact.linkedin}`]] : []), ...(m.contact.github ? [[/github/, `https://${m.contact.github}`]] : []),
+    ...(m.contact.linkedin ? [[/linkedin/, linkedinUrl(m)]] : []), ...(m.contact.github ? [[/github/, `https://${m.contact.github}`]] : []),
     ...(P.website ? [[/website|portfolio|personal (site|url)/, P.website]] : []),
     [/current (company|employer|organi[sz]ation)|^company$/, m.experience[0].org], [/current (job )?title|current (role|designation)/, m.experience[0].title],
     [/^(current )?(city|location)$|where are you (currently )?(based|located)/, m.contact.location],
@@ -151,7 +154,7 @@ export async function resolve(items, context = '', { location = '' } = {}) {
   // One LLM call for everything left: match to known answers or derive from resume facts, else "UNKNOWN".
   const m = master();
   const facts = [
-    `Name: ${m.name}. Email: ${m.contact.email}. Phone: ${m.contact.phone}.${m.contact.linkedin ? ` LinkedIn: https://${m.contact.linkedin}.` : ''}${m.contact.github ? ` GitHub: https://${m.contact.github}.` : ''}`,
+    `Name: ${m.name}. Email: ${m.contact.email}. Phone: ${m.contact.phone}.${m.contact.linkedin ? ` LinkedIn: ${linkedinUrl(m)}.` : ''}${m.contact.github ? ` GitHub: https://${m.contact.github}.` : ''}`,
     `Education: ${m.education.map((e) => `${e.degree}, ${e.school}, ${e.dates}`).join('; ')}.`,
     `Current location: ${m.contact.location}. Phone country: India (+91).`,
     `Current: ${m.experience[0].title} at ${m.experience[0].org} since ${m.experience[0].dates.split('–')[0].trim()}.${careerStart() ? ` Full-time since ${careerStart().label}.` : ''}`,

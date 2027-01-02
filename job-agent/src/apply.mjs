@@ -155,8 +155,9 @@ export async function applyJob(job, { dryRun = false } = {}) {
 }
 
 // Every earlier attempt stopped before Submit was pressed, so a retry can't apply twice. Anything unclear (an error, a timeout,
-// "no confirmation seen") counts as maybe sent. The Naukri-badge stop itself never reaches a form.
-const BEFORE_SUBMIT = /^(could not find the application form|no fillable form found|no submit button found|form incomplete, Submit disabled|form check failed, not submitted|company form not confirmed)/i;
+// "no confirmation seen") counts as maybe sent. The Naukri-badge stop itself never reaches a form, and a form that rejected a
+// field by name ("Please enter a valid LinkedIn URL.") was not sent either.
+const BEFORE_SUBMIT = /^(could not find the application form|no fillable form found|no submit button found|form incomplete, Submit disabled|form check failed, not submitted|company form not confirmed|please enter a valid )/i;
 export const neverSent = (attempts) => attempts.every((a) => a.status === 'needs_answer' || BEFORE_SUBMIT.test(a.reason || ''));
 
 function record(job, t0, res) {

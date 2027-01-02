@@ -106,7 +106,7 @@ async function settled(page, read) {
 // "Decline to answer" must never be pressed.
 const declineBanner = (page) => page.evaluate(() => {
   const b = [...document.querySelectorAll('button, a, [role="button"]')].find((e) => {
-    if (!e.getClientRects().length || !/^\s*((reject|decline)( all)?( cookies)?|only (necessary|essential)( cookies)?|necessary only)\s*$/i.test(e.innerText || '')) return false;
+    if (!e.getClientRects().length || !/^\s*((reject|decline)( all)?( cookies)?|only (necessary|essential)( cookies)?|(necessary|essential) only|(agree to|accept) necessary)\s*$/i.test(e.innerText || '')) return false;
     for (let a = e.parentElement, i = 0; a && i < 6 && !a.querySelector('input[type="file"], textarea'); a = a.parentElement, i++) if (/cookie/i.test(a.innerText || '')) return true;
     return false;
   });
@@ -124,7 +124,13 @@ async function formScore(page) {
     const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const chat = (e) => /chat|bot|search|newsletter|subscribe/i.test(`${e.id} ${e.name} ${e.className} ${e.placeholder || ''} ${e.getAttribute('aria-label') || ''}`);
     const inputs = [...document.querySelectorAll('input, textarea, select')].filter((e) => (e.type === 'file' || vis(e)) && !chat(e) && e.type !== 'checkbox');
-    const hasFile = inputs.some((e) => e.type === 'file');
+    // Recruitee keeps the whole form in a closed tab until Apply is pressed: its file input is not a reached form. Only the resume got
+    // attached, and "Submit" was the button that opens the form or "Apply with Indeed" (Aftershoot, FlexTrade 2026-12-31).
+    const closed = (form) => {
+      const fields = form ? [...form.querySelectorAll('input:not([type="file"]):not([type="hidden"]), textarea, select')] : [];
+      return fields.length > 0 && !form.getClientRects().length && !fields.some(vis);
+    };
+    const hasFile = inputs.some((e) => e.type === 'file' && !closed(e.form));
     const hasEmail = inputs.some((e) => e.type === 'email' || /email/i.test(e.name + e.id + (e.placeholder || '')));
     const hasPassword = inputs.some((e) => e.type === 'password' && vis(e));
     // Not the email box itself: a job-alert box hinting "name@email.com" passed for a name and an email field (Quest Global).
@@ -259,7 +265,7 @@ async function applyExternal({ job, resume, dryRun = false, keepOpen = false, se
 
         // Let single-page career sites finish rendering; decline cookie banners (privacy-friendly) so they don't cover buttons.
         await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {});
-        await page.locator('button, a').filter({ hasText: /^\s*(reject all|decline|only (necessary|essential)|necessary only|accept necessary)/i }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.locator('button, a').filter({ hasText: /^\s*(reject all|decline|only (necessary|essential)|(necessary|essential) only|(agree to|accept) necessary)/i }).first().click({ timeout: 2000 }).catch(() => {});
         await page.mouse.wheel(0, 900).catch(() => {}); await page.waitForTimeout(800); await page.mouse.wheel(0, -900).catch(() => {});
         // The form may only have rendered now (Phenom's hvhapply at join.disneycareers.com, 2026-11-23): check again before hunting for Apply.
         const late = await formScore(page);
@@ -297,7 +303,7 @@ async function applyExternal({ job, resume, dryRun = false, keepOpen = false, se
           ctx.on('page', onPage);
           // A cookie banner or overlay can swallow the click: decline cookies, then press it anyway.
           await el.click({ timeout: 8000 }).catch(async () => {
-            await page.locator('button, a').filter({ hasText: /^\s*(reject all|decline|only (necessary|essential)|necessary only|accept necessary)/i }).first().click({ timeout: 2000 }).catch(() => {});
+            await page.locator('button, a').filter({ hasText: /^\s*(reject all|decline|only (necessary|essential)|(necessary|essential) only|(agree to|accept) necessary)/i }).first().click({ timeout: 2000 }).catch(() => {});
             await el.click({ timeout: 5000 }).catch(() => el.click({ force: true, timeout: 5000 }).catch(() => {}));
           });
           // LinkedIn asks "Share your profile?" before sending people to the company site: Continue opens it.
@@ -386,7 +392,7 @@ async function applyExternal({ job, resume, dryRun = false, keepOpen = false, se
       if (!res.fields) return { status: 'manual', reason: 'no fillable form found', shot };
 
       // Only a Submit the person could actually press (hidden duplicates made clicks time out).
-      let submit = page.locator('button[type="submit"]:visible, input[type="submit"]:visible, button:visible').filter({ hasText: /submit|apply|send application|send|start application/i }).last();
+      let submit = page.locator('button[type="submit"]:visible, input[type="submit"]:visible, button:visible').filter({ hasText: /submit|apply|send application|send|start application/i, hasNotText: /apply with (indeed|linkedin)/i }).last();
       // OpenCATS submits from an <img alt="Submit Application Now" onclick=…> with no button at all.
       if (!await submit.count()) submit = page.locator('img#submitApplicationNow:visible, img[alt="Submit Application Now"]:visible').first();
       if (!await submit.count()) return { status: 'manual', reason: 'no submit button found', shot };
